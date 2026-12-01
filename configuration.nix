@@ -589,7 +589,10 @@ in {
   };
 
   # GPU Screen Recorder
-  programs.gpu-screen-recorder.enable = true;
+  programs.gpu-screen-recorder = {
+    enable = true;
+    package = pkgs.master.gpu-screen-recorder;
+  };
 
   # Git
   programs.git.enable = true;
