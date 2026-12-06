@@ -294,8 +294,6 @@ in {
 	  --run "${pkgs.mullvad-vpn}/bin/mullvad-exclude"
       '';
     })
-    pkgs.master.claude-monitor
-
     pkgs.master.mullvad-compass
     pkgs.master.plex-desktop
     pkgs.unstable.nftables
@@ -709,10 +707,22 @@ in {
         table inet tailscale_mullvad
         delete table inet tailscale_mullvad
         table inet tailscale_mullvad {
+          # Mimic Mullvad's own split tunnel: excluded traffic carries ct mark
+          # 0xf41 *and* fwmark 0x6d6f6c65. Must be a `route` chain so the kernel
+          # re-routes the packet after the mark changes; setting only the ct mark
+          # leaves it routed into wg0-mullvad, where it is dropped.
+          # Priority -149 runs right after tailscaled's iptables mangle OUTPUT
+          # rule (-150), which does CONNMARK --save-mark --nfmask 0xff0000 and
+          # would otherwise copy 0x6d6f6c65's 0x6f0000 bits into the ct mark
+          # (0xf41 -> 0x6f0f41), so Mullvad's accept/masquerade rules miss it.
           chain out {
-            type filter hook output priority -151; policy accept;
+            type route hook output priority -149; policy accept;
+            # tailscaled's own sockets (control, DERP, WireGuard) use its bypass mark
             meta mark & 0x00ff0000 == 0x00080000 ct mark set 0x00000f41
-            oifname "tailscale0" ct mark set 0x00000f41
+            # tailnet peers (skip 100.64.0.0/24, where Mullvad's DNS lives)
+            ip daddr 100.64.0.0/10 ip daddr != 100.64.0.0/24 ct mark set 0x00000f41
+            ip6 daddr fd7a:115c:a1e0::/48 ct mark set 0x00000f41
+            ct mark 0x00000f41 meta mark set 0x6d6f6c65
           }
           chain in {
             type filter hook input priority -151; policy accept;
@@ -733,23 +743,34 @@ in {
       };
     };
 
+  # Mullvad's content-blocking DNS lives in 100.64.0.0/26 (the last octet
+  # encodes which blockers are on), which Tailscale's ts-input chain drops as
+  # CGNAT traffic arriving outside tailscale0. tailscaled runs in iptables mode
+  # and rebuilds ts-input whenever it reconfigures (login, network change,
+  # restart), wiping our exception, so keep re-adding it instead of doing it once.
   systemd.services.tailscale-mullvad-dns =
-  {
-    description = "Allow Mullvad DNS through Tailscale firewall";
-    wantedBy = [ "multi-user.target" ];
-    requires = [ "tailscaled.service" "tailscale-mullvad.service" ];
-    after = [ "tailscaled.service" "tailscale-mullvad.service" ];
-    partOf = [ "tailscaled.service"  ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      Restart = "on-failure";
-      RestartSec = 5;
-      ExecStart = ''
-	${pkgs.bash}/bin/bash -c "${pkgs.iptables}/bin/iptables -C ts-input -i wg0-mullvad -s 100.64.0.3 -j ACCEPT 2>/dev/null || ${pkgs.iptables}/bin/iptables -I ts-input 1 -i wg0-mullvad -s 100.64.0.3 -j ACCEPT"
-      '';
+    let
+      iptables = "${pkgs.iptables}/bin/iptables";
+      rule = "-i wg0-mullvad -s 100.64.0.0/26 -j ACCEPT";
+    in
+    {
+      description = "Allow Mullvad DNS through Tailscale firewall";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "tailscaled.service" "tailscale-mullvad.service" ];
+      serviceConfig = {
+        Restart = "always";
+        RestartSec = 5;
+        ExecStart = pkgs.writeShellScript "tailscale-mullvad-dns" ''
+          while true; do
+            if ${iptables} -w -n -L ts-input >/dev/null 2>&1 \
+               && ! ${iptables} -w -C ts-input ${rule} 2>/dev/null; then
+              ${iptables} -w -I ts-input 1 ${rule} && echo "Added Mullvad DNS exception to ts-input"
+            fi
+            sleep 5
+          done
+        '';
+      };
     };
-  };
 
 
   services.hermes-agent = {
