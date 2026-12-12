@@ -270,6 +270,9 @@ function venv_info {
   [ $VIRTUAL_ENV ] && echo '('`basename $VIRTUAL_ENV`') '
 }
 
+unsetopt correct_all
+setopt correct
+
 '';
 
   };
