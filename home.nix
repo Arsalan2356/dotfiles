@@ -56,7 +56,15 @@ in
 
     # General
     bluetuith
-    vesktop
+    (pkgs.symlinkJoin {
+      name = "vesktop";
+      paths = [ pkgs.unstable.vesktop ];
+      buildInputs = [ pkgs.makeWrapper ];
+      postBuild = ''
+	wrapProgram $out/bin/vesktop \
+	  --add-flags "--user-agent-os windows"
+      '';
+    })
     gedit
     fsearch
     pinta
