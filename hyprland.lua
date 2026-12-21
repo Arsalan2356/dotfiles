@@ -336,7 +336,7 @@ hl.window_rule({
         class = "game-finder",
     },
     float = true,
-    size = { 600, 300 },
+    size = { 900, 300 },
     center = true,
     border_size = 0,
 })
