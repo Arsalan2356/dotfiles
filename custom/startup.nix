@@ -51,6 +51,9 @@ echo "Starting Clipboard Manager"
 hlrun "wl-paste --type text --watch cliphist store" "wl-paste.*--type text"
 hlrun "wl-paste --type image --watch cliphist store" "wl-paste.*--type image"
 
+echo "Starting Mullvad"
+hlrun "mullvad-vpn" "mullvad-vpn"
+
 echo "Starting Application Drawer"
 hlrun "nwg-drawer -r -fm thunar -ft -term foot -wm hyprland" "nwg-drawer"
 
