@@ -282,7 +282,18 @@ in {
     egl-wayland
 
     # AI
-    pkgs.master.llama-cpp-vulkan
+    (pkgs.master.llama-cpp-vulkan.overrideAttrs(final: prev: {
+      patches = (prev.patches or []) ++ [
+	./patches/llama-cpp-system-shaderc.patch
+      ];
+
+      cmakeFlags = (prev.cmakeFlags or []) ++ [
+	"-DGGML_VULKAN_USE_SYSTEM_SHADERC=ON"
+      ];
+      preConfigure = (prev.preConfigure or "") + ''
+	export PKG_CONFIG_PATH="${pkgs.master.shaderc.dev}/lib/pkgconfig:$PKG_CONFIG_PATH"
+      '';
+    }))
     pkgs.master.claude-code
     (symlinkJoin {
       name = "claude";
